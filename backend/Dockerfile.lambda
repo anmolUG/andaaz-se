@@ -1,0 +1,37 @@
+FROM public.ecr.aws/lambda/python:3.12
+
+# Writable cache directories on AWS Lambda (/tmp is ephemeral writable storage)
+ENV HF_HOME=/tmp/hf_cache \
+    XDG_CACHE_HOME=/tmp/.cache \
+    TMPDIR=/tmp
+
+# Install static Linux amd64 ffmpeg + ffprobe for adaptive 6-frame burst extraction
+RUN dnf install -y tar xz curl && \
+    curl -L https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz -o /tmp/ffmpeg.tar.xz && \
+    mkdir -p /tmp/ffmpeg && \
+    tar -xf /tmp/ffmpeg.tar.xz -C /tmp/ffmpeg --strip-components=1 && \
+    cp /tmp/ffmpeg/ffmpeg /usr/local/bin/ffmpeg && \
+    cp /tmp/ffmpeg/ffprobe /usr/local/bin/ffprobe && \
+    chmod +x /usr/local/bin/ffmpeg /usr/local/bin/ffprobe && \
+    rm -rf /tmp/ffmpeg* && \
+    dnf clean all
+
+COPY pyproject.toml ${LAMBDA_TASK_ROOT}/
+RUN pip install --no-cache-dir \
+    "fastapi>=0.115.0" \
+    "mangum>=0.19.0" \
+    "boto3>=1.35.70" \
+    "pydantic>=2.10.0" \
+    "pydantic-settings>=2.6.0" \
+    "python-multipart>=0.0.18" \
+    "pillow>=11.0.0" \
+    "strands-agents[gemini,openai]>=0.1.0" \
+    "httpx>=0.28.0" \
+    "yt-dlp>=2025.1.0" \
+    "faster-whisper>=1.1.0" \
+    "youtube-transcript-api>=1.0.0"
+
+COPY app ${LAMBDA_TASK_ROOT}/app
+COPY lambdas ${LAMBDA_TASK_ROOT}/lambdas
+
+CMD ["app.main.lambda_handler"]
