@@ -1,0 +1,27 @@
+# Byte-compiled / Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+dist/
+next-env.d.ts
+*.tsbuildinfo
+
+# AWS CDK / SAM
+cdk.out/
+.aws-sam/
+
+# Local runtime, generated media & secrets
+.env
+.env.*
+!.env.example
+backend/.local_data/
+sample_media/*.mp4
+tmp_media/
+*.mp4
