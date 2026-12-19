@@ -1,16 +1,28 @@
 import { CompiledRecipe, PanVerifyResult } from "./types";
 
-const CONFIGURED_BASE = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "");
-const PRIMARY_BASE = CONFIGURED_BASE || "http://localhost:8000";
-const FALLBACK_BASE = CONFIGURED_BASE || "http://127.0.0.1:8000";
+const PROD_AWS_API_URL =
+  "https://lvyfsqs3o1.execute-api.ap-southeast-2.amazonaws.com";
+
+function getBaseCandidates(): [string, string] {
+  const configured = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "");
+  if (configured) return [configured, configured];
+  if (
+    typeof window !== "undefined" &&
+    window.location.hostname !== "localhost" &&
+    window.location.hostname !== "127.0.0.1"
+  ) {
+    return [PROD_AWS_API_URL, PROD_AWS_API_URL];
+  }
+  return ["http://localhost:8000", "http://127.0.0.1:8000"];
+}
 
 async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+  const [primary, fallback] = getBaseCandidates();
   try {
-    return await fetch(`${PRIMARY_BASE}${path}`, init);
+    return await fetch(`${primary}${path}`, init);
   } catch {
-    // Wait briefly in case uvicorn --reload is mid-restart, then try IPv4 127.0.0.1
     await new Promise((r) => setTimeout(r, 700));
-    return await fetch(`${FALLBACK_BASE}${path}`, init);
+    return await fetch(`${fallback}${path}`, init);
   }
 }
 

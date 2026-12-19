@@ -16,6 +16,7 @@ next-env.d.ts
 # AWS CDK / SAM
 cdk.out/
 .aws-sam/
+infra/cdk-outputs.json
 
 # Local runtime, generated media & secrets
 .env

@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -21,7 +22,10 @@ class Settings(BaseSettings):
 
     @property
     def local_data_dir(self) -> Path:
-        path = Path(__file__).resolve().parent.parent / ".local_data"
+        if os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
+            path = Path("/tmp/.local_data")
+        else:
+            path = Path(__file__).resolve().parent.parent / ".local_data"
         path.mkdir(parents=True, exist_ok=True)
         return path
 

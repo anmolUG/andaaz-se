@@ -8,6 +8,7 @@ from aws_cdk import (
     aws_apigatewayv2 as apigwv2,
     aws_apigatewayv2_integrations as integrations,
     aws_dynamodb as dynamodb,
+    aws_ecr_assets as ecr_assets,
     aws_iam as iam,
     aws_lambda as _lambda,
     aws_s3 as s3,
@@ -105,6 +106,7 @@ class AndaazSeStack(Stack):
         shared_asset = _lambda.DockerImageCode.from_image_asset(
             directory=str(backend_path),
             file="Dockerfile.lambda",
+            platform=ecr_assets.Platform.LINUX_AMD64,
         )
 
         def make_step_fn(id_name: str, handler_cmd: str, mem_mb: int = 1024, timeout_s: int = 120):
@@ -114,6 +116,7 @@ class AndaazSeStack(Stack):
                 code=_lambda.DockerImageCode.from_image_asset(
                     directory=str(backend_path),
                     file="Dockerfile.lambda",
+                    platform=ecr_assets.Platform.LINUX_AMD64,
                     cmd=[handler_cmd],
                 ),
                 memory_size=mem_mb,

@@ -8,6 +8,7 @@ applications:
             - npm ci
         build:
           commands:
+            - env | grep -e NEXT_PUBLIC_ >> .env.production || true
             - npm run build
       artifacts:
         baseDirectory: .next
