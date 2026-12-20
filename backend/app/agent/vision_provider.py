@@ -217,18 +217,19 @@ def analyze_images_multimodal(
     content_parts_with_prompt = [*content_parts, {"type": "text", "text": prompt}]
 
     # 1. PRIMARY: OpenRouter Free Vision
-    if settings.openrouter_api_key.strip():
+    global _OPENROUTER_DAILY_EXHAUSTED
+    if settings.openrouter_api_key.strip() and not _OPENROUTER_DAILY_EXHAUSTED:
         or_client = OpenAI(
             api_key=settings.openrouter_api_key.strip(),
             base_url=OPENROUTER_BASE_URL,
             max_retries=0,
-            timeout=7.0,
+            timeout=5.5,
             default_headers={
                 "HTTP-Referer": "https://andaaz-se.aws.winterhack",
                 "X-Title": "Andaaz Se Winter Hack",
             },
         )
-        for v_model in OPENROUTER_FREE_VISION_MODELS:
+        for v_model in OPENROUTER_FREE_VISION_MODELS[:2]:
             try:
                 resp = or_client.chat.completions.create(
                     model=v_model,
@@ -239,35 +240,17 @@ def analyze_images_multimodal(
                 txt = (resp.choices[0].message.content or "").strip()
                 if txt:
                     return txt
-            except Exception:
+            except Exception as exc:
+                if "429" in str(exc) or "free-models-per-day" in str(exc) or "rate" in str(exc).lower():
+                    _OPENROUTER_DAILY_EXHAUSTED = True
+                    break
                 continue
 
-    # 2. FALLBACK: Groq Multimodal Vision (Llama 4 Scout natively reads images!)
-    if settings.groq_api_key.strip():
-        groq_client = OpenAI(
-            api_key=settings.groq_api_key.strip(),
-            base_url=GROQ_BASE_URL,
-            max_retries=0,
-            timeout=20.0,
-        )
-        try:
-            resp = groq_client.chat.completions.create(
-                model=settings.groq_model_id.strip() or "meta-llama/llama-4-scout-17b-16e-instruct",
-                messages=[{"role": "user", "content": content_parts_with_prompt}],  # type: ignore[arg-type]
-                max_tokens=max_tokens,
-                temperature=0.2,
-            )
-            txt = (resp.choices[0].message.content or "").strip()
-            if txt:
-                return txt
-        except Exception:
-            pass
-
-    # 3. CV Telemetry + Text LLM fallback
+    # 2. CV Telemetry + Fast Text LLM (OpenRouter #1 -> Groq LPU #2 in ~2.5s)
     if settings.openrouter_api_key.strip() or settings.groq_api_key.strip():
         cv_prompt = (
-            f"Extracted 6-frame FFmpeg CV telemetry:\n{cv_summaries}\n\n"
-            f"Using this frame telemetry and context, answer:\n{prompt}"
+            f"Quantitative Visual Telemetry from uploaded frames:\n{cv_summaries}\n\n"
+            f"Using this visual telemetry and culinary context, answer:\n{prompt}"
         )
         return generate_text_fast(cv_prompt, max_tokens=max_tokens)
 
@@ -322,7 +305,7 @@ def generate_text_fast(prompt: str, max_tokens: int = 350) -> str:
             api_key=settings.openrouter_api_key.strip(),
             base_url=OPENROUTER_BASE_URL,
             max_retries=0,
-            timeout=16.0,
+            timeout=8.0,
             default_headers={
                 "HTTP-Referer": "https://andaaz-se.aws.winterhack",
                 "X-Title": "Andaaz Se Winter Hack",
@@ -342,7 +325,7 @@ def generate_text_fast(prompt: str, max_tokens: int = 350) -> str:
                     return txt
             except Exception as exc:
                 last_err = exc
-                if "free-models-per-day" in str(exc):
+                if "429" in str(exc) or "free-models-per-day" in str(exc) or "rate" in str(exc).lower():
                     _OPENROUTER_DAILY_EXHAUSTED = True
                     break
                 continue
@@ -353,7 +336,7 @@ def generate_text_fast(prompt: str, max_tokens: int = 350) -> str:
             api_key=settings.groq_api_key.strip(),
             base_url=GROQ_BASE_URL,
             max_retries=0,
-            timeout=25.0,
+            timeout=14.0,
         )
         g_primary = settings.groq_model_id.strip() or "openai/gpt-oss-120b"
         g_ordered = [g_primary] + [m for m in GROQ_FALLBACK_MODELS if m != g_primary]

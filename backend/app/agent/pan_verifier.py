@@ -6,10 +6,57 @@ from PIL import Image, ImageStat
 from strands import Agent, tool
 
 from app.agent.vision_provider import (
+    _extract_cv_telemetry,
     analyze_images_multimodal,
     build_strands_candidate_models,
+    generate_text_fast,
 )
 from app.models.schemas import PanVerifyResult, SensoryCheckpoint
+
+
+PAN_JSON_PROMPT = """You are a warm, expert Indian home-kitchen visual coach.
+Compare the cook's uploaded pan photo telemetry against the recipe's target sensory checkpoint and return ONLY valid JSON (no markdown fences) with this exact structure:
+{
+  "verdict": "READY" | "ALMOST_THERE" | "NEEDS_MORE_TIME" | "WATCH_HEAT",
+  "match_score": 84,
+  "headline": "Short clear 6-10 word status headline (plain English, no hex codes)",
+  "visual_observations": [
+    "Plain-English observation comparing colour and reduction",
+    "Plain-English observation on moisture or glossy ghee sheen",
+    "Plain-English note on heat control"
+  ],
+  "next_action": "One clear 1-2 sentence instruction on what the cook should do right now",
+  "estimated_minutes_left": 2.0,
+  "voice_feedback_text": "Two short, warm spoken sentences for the kitchen audio guide."
+}
+"""
+
+
+def _parse_pan_json(raw: str) -> PanVerifyResult | None:
+    cleaned = re.sub(r"^```(?:json)?\s*", "", raw.strip())
+    cleaned = re.sub(r"\s*```$", "", cleaned)
+    s, e = cleaned.find("{"), cleaned.rfind("}")
+    if s == -1 or e <= s:
+        return None
+    try:
+        d = json.loads(cleaned[s : e + 1])
+        verdict = str(d.get("verdict", "ALMOST_THERE")).upper().strip()
+        if verdict not in ("READY", "ALMOST_THERE", "NEEDS_MORE_TIME", "WATCH_HEAT"):
+            verdict = "ALMOST_THERE"
+        obs = d.get("visual_observations") or []
+        if not isinstance(obs, list) or len(obs) == 0:
+            obs = [str(d.get("headline", "Checked pan colour and surface reduction."))]
+        return PanVerifyResult(
+            verdict=verdict,  # type: ignore[arg-type]
+            match_score=max(25, min(99, int(d.get("match_score", 80)))),
+            headline=str(d.get("headline", "Pan checked against reference frame")),
+            visual_observations=[str(x) for x in obs[:3]],
+            next_action=str(d.get("next_action", "Stir gently and monitor heat.")),
+            estimated_minutes_left=max(0.0, float(d.get("estimated_minutes_left", 2.0))),
+            voice_feedback_text=str(d.get("voice_feedback_text", "")),
+        )
+    except Exception:
+        return None
 
 
 def verify_user_pan_with_strands(
@@ -20,92 +67,70 @@ def verify_user_pan_with_strands(
     dish_title: str = "Gajar ka Halwa",
 ) -> PanVerifyResult:
     """
-    Side-by-side 'Check My Kadhai' verifier powered by AWS Strands Agents + Amazon Bedrock Nova Pro.
-    Compares the cook's live pan photo against Dadi's extracted sensory checkpoint frame from S3.
+    Fast (<6s, well inside API Gateway's 30s HTTP timeout) side-by-side 'Check Pan' verifier.
+    Extracts quantitative RGB/contrast telemetry from both frames and runs a single-pass visual/Strands evaluation.
     """
-    recorded_result: dict = {}
+    ref_cv = (
+        _extract_cv_telemetry("target_reference_frame", reference_frame_bytes)
+        if reference_frame_bytes
+        else {"note": "Reference described by spoken checkpoint"}
+    )
+    user_cv = _extract_cv_telemetry("user_uploaded_pan", user_pan_bytes)
 
-    @tool
-    def compare_kadhai_images() -> str:
-        """
-        Runs side-by-side multimodal comparison between Image 1 (Elder's Reference Checkpoint)
-        and Image 2 (User's Current Kadhai Photo).
-        """
-        imgs: list[tuple[str, bytes, str]] = []
-        if reference_frame_bytes:
-            imgs.append(("IMAGE 1 — ELDER'S TARGET SENSORY CHECKPOINT FRAME:", reference_frame_bytes, "jpeg"))
+    imgs: list[tuple[str, bytes, str]] = []
+    if reference_frame_bytes:
+        imgs.append(("IMAGE 1 — TARGET REFERENCE FRAME:", reference_frame_bytes, "jpeg"))
+    fmt = "png" if "png" in user_image_format.lower() else "jpeg"
+    imgs.append(("IMAGE 2 — USER'S PAN PHOTO:", user_pan_bytes, fmt))
 
-        fmt = "png" if user_image_format.lower().endswith("png") else "jpeg"
-        imgs.append(("IMAGE 2 — FIRST-TIME COOK'S CURRENT PAN PHOTO:", user_pan_bytes, fmt))
+    full_prompt = (
+        f"{PAN_JSON_PROMPT}\n\n"
+        f"Dish: {dish_title}\n"
+        f"Target Checkpoint: {checkpoint.title}\n"
+        f"Target Visual Look: {checkpoint.visual_signature}\n"
+        f"What to Avoid: {checkpoint.what_to_avoid}\n"
+        f"Reference Frame Visual Profile: {json.dumps(ref_cv)}\n"
+        f"User Pan Visual Profile: {json.dumps(user_cv)}\n"
+    )
 
-        prompt = (
-            f"Dish: {dish_title}\n"
-            f"Checkpoint: {checkpoint.title}\n"
-            f"Elder's verbatim cue: \"{checkpoint.verbatim_cue}\"\n"
-            f"Target visual signature: {checkpoint.visual_signature}\n"
-            f"Mistake to watch for: {checkpoint.what_to_avoid}\n\n"
-            "Compare Image 2 against Image 1 (and the target visual signature). Report:\n"
-            "1. Color & caramelization difference\n"
-            "2. Moisture / bubbling / ghee-separation state at edges\n"
-            "3. Risk of scorching or under-reduction\n"
-            "4. Exact minutes remaining and flame adjustment."
-        )
-        return analyze_images_multimodal(images=imgs, prompt=prompt, max_tokens=550)
+    # 1. Fast single-shot multimodal/telemetry JSON pass (~2-4 seconds, avoids 30s API Gateway timeout)
+    try:
+        raw = analyze_images_multimodal(images=imgs, prompt=full_prompt, max_tokens=420)
+        parsed = _parse_pan_json(raw)
+        if parsed:
+            return parsed
+    except Exception:
+        pass
 
-    @tool
-    def submit_pan_verdict(
-        verdict: str,
-        match_score: int,
-        headline: str,
-        observation_1: str,
-        observation_2: str,
-        observation_3: str,
-        next_action: str,
-        estimated_minutes_left: float,
-        voice_feedback_text: str,
-    ) -> str:
-        """
-        Submits the structured visual verification verdict for the user's pan.
-        `verdict` must be one of: 'READY', 'ALMOST_THERE', 'NEEDS_MORE_TIME', 'WATCH_HEAT'.
-        `voice_feedback_text` should sound like warm, encouraging Indian kitchen coaching (2 sentences max) for Amazon Polly.
-        """
-        clean_verdict = verdict.upper().strip()
-        if clean_verdict not in ("READY", "ALMOST_THERE", "NEEDS_MORE_TIME", "WATCH_HEAT"):
-            clean_verdict = "ALMOST_THERE"
-        recorded_result.update(
-            {
-                "verdict": clean_verdict,
-                "match_score": max(0, min(100, int(match_score))),
-                "headline": headline,
-                "visual_observations": [observation_1, observation_2, observation_3],
-                "next_action": next_action,
-                "estimated_minutes_left": max(0.0, float(estimated_minutes_left)),
-                "voice_feedback_text": voice_feedback_text,
-            }
-        )
-        return "Verdict recorded."
+    # 2. Single fast Strands Agent pass if first pass didn't emit JSON
+    candidates = build_strands_candidate_models(temperature=0.15)
+    if candidates:
+        captured: list[PanVerifyResult] = []
 
-    for model in build_strands_candidate_models(temperature=0.15):
+        @tool
+        def record_verdict_json(verdict_json: str) -> str:
+            """Records the pan readiness JSON verdict."""
+            p = _parse_pan_json(verdict_json)
+            if p:
+                captured.append(p)
+                return "Recorded."
+            return "Invalid JSON."
+
         try:
-            recorded_result.clear()
             agent = Agent(
-                model=model,
-                system_prompt=(
-                    "You are Andaaz Se's real-time kitchen vision coach. BOTH Image 1 (Elder's Reference Frame) "
-                    "and Image 2 (Cook's Uploaded Pan Photo) are ALREADY pre-loaded in backend memory—do NOT ask "
-                    "the user to upload images. Call `compare_kadhai_images` (takes 0 arguments) immediately, "
-                    "then call `submit_pan_verdict` with specific, actionable visual cues."
-                ),
-                tools=[compare_kadhai_images, submit_pan_verdict],
+                model=candidates[0],
+                system_prompt=PAN_JSON_PROMPT + "\nCall `record_verdict_json` or return the JSON directly.",
+                tools=[record_verdict_json],
+                callback_handler=None,
             )
-            agent(
-                f"Both pan photos are pre-loaded in memory now. Call compare_kadhai_images() and submit_pan_verdict() "
-                f"for checkpoint '{checkpoint.title}' in {dish_title}."
-            )
-            if recorded_result:
-                return PanVerifyResult(**recorded_result)
+            res = agent(full_prompt)
+            if captured:
+                return captured[0]
+            p_direct = _parse_pan_json(str(res))
+            if p_direct:
+                return p_direct
         except Exception:
-            continue
+            pass
 
     return _local_rgb_pan_compare(checkpoint, reference_frame_bytes, user_pan_bytes)
 
