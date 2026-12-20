@@ -70,10 +70,21 @@ export default function AwsArchitecturePage() {
       fetchRecipes().catch(() => []),
       fetchHealth().catch(() => null),
     ]).then(([list, h]) => {
-      setRecipes(list);
-      if (list.length > 0) {
-        setSelectedRecipeId(list[0].recipe_id);
-        setSelectedCueId(list[0].detected_cues[0]?.cue_id || "");
+      const withFilmstrips = list.filter((r) =>
+        r.detected_cues.some((c) => Boolean(c.burst_strip_url))
+      );
+      const displayList = withFilmstrips.length > 0 ? withFilmstrips : list;
+      setRecipes(displayList);
+
+      if (displayList.length > 0) {
+        const preferred =
+          displayList.find(
+            (r) =>
+              r.recipe_id === "rec-b500f33e0a" ||
+              r.title.toLowerCase().includes("wedding-style gajar ka halwa")
+          ) || displayList[0];
+        setSelectedRecipeId(preferred.recipe_id);
+        setSelectedCueId(preferred.detected_cues[0]?.cue_id || "");
       }
       if (h) setHealth(h);
     });
