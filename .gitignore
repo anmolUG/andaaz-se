@@ -25,4 +25,5 @@ infra/cdk-outputs.json
 backend/.local_data/
 sample_media/*.mp4
 tmp_media/
+videos/
 *.mp4
