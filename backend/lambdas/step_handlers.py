@@ -10,7 +10,11 @@ import time
 from app.agent.compiler_agent import run_strands_recipe_compiler
 from app.config import settings
 from app.pipeline.cue_detector import detect_multimodal_cues
-from app.pipeline.ffmpeg_bursts import build_cue_burst_artifacts, probe_video_duration
+from app.pipeline.ffmpeg_bursts import (
+    build_cue_burst_artifacts,
+    has_video_stream,
+    probe_video_duration,
+)
 from app.pipeline.orchestrator import synthesize_words_from_text
 from app.pipeline.polly_service import synthesize_voice_guide_mp3
 from app.pipeline.transcribe_service import (
@@ -107,20 +111,24 @@ def extract_bursts_And_compile_handler(event: dict, context) -> dict:
 
         t1 = time.perf_counter()
         cue_local_strips: dict[str, Path] = {}
-        for cue in recipe.detected_cues:
-            strip_path, peak_path = build_cue_burst_artifacts(local_video, cue, work_dir)
-            strip_key = f"compiled/{recipe_id}/{cue.cue_id}_strip.jpg"
-            peak_key = f"compiled/{recipe_id}/{cue.cue_id}_peak.jpg"
-            repo.put_media_file(strip_key, strip_path, content_type="image/jpeg")
-            repo.put_media_file(peak_key, peak_path, content_type="image/jpeg")
-            cue.burst_strip_key = strip_key
-            cue.peak_frame_key = peak_key
-            cue_local_strips[cue.cue_id] = strip_path
+        if has_video_stream(local_video):
+            for cue in recipe.detected_cues:
+                strip_path, peak_path = build_cue_burst_artifacts(local_video, cue, work_dir)
+                strip_key = f"compiled/{recipe_id}/{cue.cue_id}_strip.jpg"
+                peak_key = f"compiled/{recipe_id}/{cue.cue_id}_peak.jpg"
+                repo.put_media_file(strip_key, strip_path, content_type="image/jpeg")
+                repo.put_media_file(peak_key, peak_path, content_type="image/jpeg")
+                cue.burst_strip_key = strip_key
+                cue.peak_frame_key = peak_key
+                cue_local_strips[cue.cue_id] = strip_path
+            s2_msg = f"Saved {len(cue_local_strips)} 3x2 filmstrips to S3."
+        else:
+            s2_msg = "Voice-only recording aligned to spoken audio timeline."
 
         if recipe.pipeline_trace and len(recipe.pipeline_trace) > 2:
             recipe.pipeline_trace[1].status = "DONE"
             recipe.pipeline_trace[1].duration_ms = int((time.perf_counter() - t1) * 1000)
-            recipe.pipeline_trace[1].detail = f"Saved {len(cue_local_strips)} 3x2 filmstrips to S3."
+            recipe.pipeline_trace[1].detail = s2_msg
             recipe.pipeline_trace[2].status = "RUNNING"
         recipe.status = "CALIBRATING_AGENT"
         repo.save_recipe(recipe)

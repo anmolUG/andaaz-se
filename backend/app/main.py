@@ -133,10 +133,17 @@ def presign_video_upload(body: PresignUploadRequest, request: Request) -> dict:
 
     recipe_id = f"rec-{uuid.uuid4().hex[:10]}"
     safe_ext = Path(body.filename).suffix.lower() or ".mp4"
-    if safe_ext not in (".mp4", ".mov", ".webm", ".m4v"):
-        safe_ext = ".mp4"
+    allowed_exts = (".mp4", ".mov", ".webm", ".m4v", ".mp3", ".m4a", ".wav", ".ogg", ".aac")
+    if safe_ext not in allowed_exts:
+        safe_ext = ".webm" if "audio" in (body.content_type or "") else ".mp4"
 
-    video_key = f"uploads/{recipe_id}/source{safe_ext}"
+    is_audio_only = (
+        (body.content_type or "").startswith("audio/")
+        or body.filename.lower().startswith("voice_")
+        or safe_ext in (".mp3", ".m4a", ".wav", ".ogg", ".aac")
+    )
+    stem = "voice_source" if is_audio_only else "source"
+    video_key = f"uploads/{recipe_id}/{stem}{safe_ext}"
     presigned = repo.create_presigned_upload(
         key=video_key,
         content_type=body.content_type or "video/mp4",

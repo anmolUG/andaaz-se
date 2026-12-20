@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Film, Pause, Play } from "lucide-react";
+import { Film, Mic, Pause, Play } from "lucide-react";
 import { CompiledRecipe } from "@/lib/types";
 
 interface Props {
@@ -16,32 +16,44 @@ export function formatSec(sec: number): string {
   return `${m}:${rem.toString().padStart(2, "0")}`;
 }
 
+function isVoiceOnlyRecipe(recipe: CompiledRecipe): boolean {
+  const url = (recipe.video_url || "").toLowerCase();
+  if (url.includes("voice_source")) return true;
+  if (/\.(mp3|m4a|wav|ogg|aac)(\?|$)/.test(url)) return true;
+  const hasAnyFrame =
+    recipe.sensory_checkpoints.some((c) => Boolean(c.reference_frame_url)) ||
+    recipe.detected_cues.some((c) => Boolean(c.peak_frame_url));
+  return Boolean(recipe.video_url) && !hasAnyFrame;
+}
+
 export default function VideoTimelineStudio({ recipe, seekTimestamp }: Props) {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const mediaRef = useRef<HTMLVideoElement | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
 
+  const voiceOnly = isVoiceOnlyRecipe(recipe);
+
   useEffect(() => {
-    if (seekTimestamp && videoRef.current) {
-      videoRef.current.currentTime = seekTimestamp.ts;
+    if (seekTimestamp && mediaRef.current) {
+      mediaRef.current.currentTime = seekTimestamp.ts;
       setCurrentTime(seekTimestamp.ts);
-      videoRef.current.play().catch(() => {});
+      mediaRef.current.play().catch(() => {});
     }
   }, [seekTimestamp]);
 
   const togglePlay = () => {
-    if (!videoRef.current) return;
-    if (videoRef.current.paused) {
-      videoRef.current.play().catch(() => {});
+    if (!mediaRef.current) return;
+    if (mediaRef.current.paused) {
+      mediaRef.current.play().catch(() => {});
     } else {
-      videoRef.current.pause();
+      mediaRef.current.pause();
     }
   };
 
   const seekTo = (ts: number) => {
-    if (videoRef.current) {
-      videoRef.current.currentTime = ts;
-      videoRef.current.play().catch(() => {});
+    if (mediaRef.current) {
+      mediaRef.current.currentTime = ts;
+      mediaRef.current.play().catch(() => {});
     }
     setCurrentTime(ts);
   };
@@ -50,27 +62,64 @@ export default function VideoTimelineStudio({ recipe, seekTimestamp }: Props) {
 
   return (
     <div className="rounded-2xl bg-white border border-stone-200/90 overflow-hidden shadow-sm">
-      {/* Video Player */}
-      <div className="relative aspect-video bg-stone-950 flex items-center justify-center">
-        {recipe.video_url ? (
+      {voiceOnly ? (
+        /* Warm Editorial Voice Recording Card */
+        <div
+          onClick={togglePlay}
+          className="relative py-10 px-6 bg-gradient-to-br from-[#FBF5EC] to-[#F3E5D0] border-b border-stone-200/80 flex flex-col items-center justify-center text-center cursor-pointer select-none"
+        >
           <video
-            ref={videoRef}
-            key={recipe.video_url}
-            src={recipe.video_url}
-            className="w-full h-full object-contain cursor-pointer"
+            ref={mediaRef}
+            key={recipe.video_url || "voice"}
+            src={recipe.video_url || undefined}
+            className="hidden"
             playsInline
-            onClick={togglePlay}
             onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
             onPlay={() => setIsPlaying(true)}
             onPause={() => setIsPlaying(false)}
           />
-        ) : (
-          <div className="text-center p-8 text-stone-400">
-            <Film className="w-8 h-8 mx-auto mb-2 opacity-60" />
-            <p className="text-xs">Video unavailable</p>
+
+          <div
+            className={`w-14 h-14 rounded-full bg-halwa-500 text-white flex items-center justify-center shadow-md mb-3 transition-transform ${
+              isPlaying ? "scale-105 ring-4 ring-halwa-500/20" : ""
+            }`}
+          >
+            <Mic className="w-6 h-6" />
           </div>
-        )}
-      </div>
+
+          <div className="text-xs font-semibold uppercase tracking-wider text-halwa-600">
+            Voice Recording
+          </div>
+          <div className="font-serif text-base font-bold text-stone-900 mt-0.5">
+            Spoken by {recipe.storyteller_name}
+          </div>
+          <div className="text-xs text-stone-500 mt-1">
+            {isPlaying ? "Playing original voice note…" : "Tap to listen"}
+          </div>
+        </div>
+      ) : (
+        /* Video Player */
+        <div className="relative aspect-video bg-stone-950 flex items-center justify-center">
+          {recipe.video_url ? (
+            <video
+              ref={mediaRef}
+              key={recipe.video_url}
+              src={recipe.video_url}
+              className="w-full h-full object-contain cursor-pointer"
+              playsInline
+              onClick={togglePlay}
+              onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+              onPlay={() => setIsPlaying(true)}
+              onPause={() => setIsPlaying(false)}
+            />
+          ) : (
+            <div className="text-center p-8 text-stone-400">
+              <Film className="w-8 h-8 mx-auto mb-2 opacity-60" />
+              <p className="text-xs">Media unavailable</p>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Minimal Transport Bar */}
       <div className="px-4 py-3 flex items-center gap-3 border-b border-stone-100">

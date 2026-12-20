@@ -6,6 +6,30 @@ from PIL import Image, ImageDraw, ImageFont
 from app.models.schemas import DetectedCue
 
 
+def has_video_stream(media_path: Path) -> bool:
+    """Returns True if the media file contains a real video track, False for voice-only recordings."""
+    cmd = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=codec_type",
+        "-of",
+        "json",
+        str(media_path),
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if proc.returncode == 0 and proc.stdout:
+        try:
+            streams = json.loads(proc.stdout).get("streams") or []
+            return len(streams) > 0
+        except json.JSONDecodeError:
+            pass
+    return False
+
+
 def probe_video_duration(video_path: Path) -> float:
     """Returns exact video duration in seconds using ffprobe."""
     cmd = [

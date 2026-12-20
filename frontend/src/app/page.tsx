@@ -7,6 +7,7 @@ import {
   ArrowRight,
   Camera,
   Clock,
+  Mic,
   Plus,
   Scale,
   Trash2,
@@ -306,8 +307,13 @@ export default function AndaazSeLandingPage() {
                             className="w-full h-full object-cover group-hover:scale-[1.03] transition duration-300"
                           />
                         ) : (
-                          <div className="w-full h-full flex items-center justify-center font-serif text-2xl text-stone-300">
-                            अं
+                          <div className="w-full h-full bg-gradient-to-br from-[#FBF5EC] to-[#EFE0C9] flex flex-col items-center justify-center gap-2 text-halwa-600">
+                            <div className="w-10 h-10 rounded-full bg-white/80 flex items-center justify-center shadow-2xs">
+                              <Mic className="w-4 h-4" />
+                            </div>
+                            <span className="text-[11px] font-semibold tracking-wide text-stone-600">
+                              Voice Recipe
+                            </span>
                           </div>
                         )}
                         {!r.is_featured && (
