@@ -31,7 +31,7 @@ def has_video_stream(media_path: Path) -> bool:
 
 
 def probe_video_duration(video_path: Path) -> float:
-    """Returns exact video duration in seconds using ffprobe."""
+    """Returns exact media duration in seconds using ffprobe, with stream-decode fallback for browser WebM blobs."""
     cmd = [
         "ffprobe",
         "-v",
@@ -46,9 +46,23 @@ def probe_video_duration(video_path: Path) -> float:
     if proc.returncode == 0 and proc.stdout:
         try:
             data = json.loads(proc.stdout)
-            return round(float(data["format"]["duration"]), 2)
-        except (KeyError, ValueError, json.JSONDecodeError):
+            dur = float(data["format"]["duration"])
+            if dur > 0.2:
+                return round(dur, 2)
+        except (KeyError, ValueError, TypeError, json.JSONDecodeError):
             pass
+
+    # Browser MediaRecorder WebM files omit container header duration ("N/A"); probe real stream end via ffmpeg null sink
+    import re
+
+    null_cmd = ["ffmpeg", "-hide_banner", "-i", str(video_path), "-vn", "-f", "null", "-"]
+    nproc = subprocess.run(null_cmd, capture_output=True, text=True, check=False)
+    matches = re.findall(r"time=(\d+):(\d+):(\d+(?:\.\d+)?)", nproc.stderr or "")
+    if matches:
+        hh, mm, ss = matches[-1]
+        total = int(hh) * 3600 + int(mm) * 60 + float(ss)
+        if total > 0.2:
+            return round(total, 2)
     return 30.0
 
 

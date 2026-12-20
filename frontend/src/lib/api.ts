@@ -101,6 +101,26 @@ export async function uploadAndStartCompilation(params: {
   return recipe_id;
 }
 
+export async function retryRecipeCompilation(params: {
+  recipeId: string;
+  storytellerName: string;
+  dishHint: string;
+}): Promise<void> {
+  const res = await apiFetch(`/api/recipes/${params.recipeId}/compile`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      storyteller_name: params.storytellerName,
+      dish_hint: params.dishHint,
+      transcript_override: null,
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Could not restart recipe creation");
+  }
+}
+
 export async function importYoutubeAndCompile(params: {
   youtubeUrl: string;
   dishHint: string;

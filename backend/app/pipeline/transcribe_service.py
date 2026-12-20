@@ -21,11 +21,23 @@ def _get_whisper_model():
     return _WHISPER_MODEL
 
 
+def _load_wav_16k_float32(wav_path: Path):
+    """Loads a 16kHz mono s16le WAV into a 1D float32 numpy array without PyAV container overhead."""
+    import wave
+    import numpy as np
+
+    with wave.open(str(wav_path), "rb") as wf:
+        pcm_bytes = wf.readframes(wf.getnframes())
+    if not pcm_bytes:
+        return np.zeros(0, dtype=np.float32)
+    return np.frombuffer(pcm_bytes, dtype=np.int16).astype(np.float32) / 32768.0
+
+
 def transcribe_local_video_whisper(video_path: Path, work_dir: Path) -> tuple[str, list[TranscriptWord]]:
     """
     Extracts 16kHz mono WAV via FFmpeg and transcribes Hinglish/Hindi/English with word-level timestamps:
     1. Uses `whisper-large-v3-turbo` (~1.2s, superior Indian Hinglish culinary accuracy) if `GROQ_API_KEY` is configured.
-    2. Falls back seamlessly to local CPU `faster-whisper` (`int8`).
+    2. Falls back seamlessly to local CPU `faster-whisper` (`int8`) directly on PCM float32 samples (no PyAV dependency issues).
     """
     wav_path = work_dir / "speech_16k.wav"
     cmd = [
@@ -38,6 +50,8 @@ def transcribe_local_video_whisper(video_path: Path, work_dir: Path) -> tuple[st
         "1",
         "-ar",
         "16000",
+        "-c:a",
+        "pcm_s16le",
         str(wav_path),
     ]
     subprocess.run(cmd, capture_output=True, check=True)
@@ -77,10 +91,14 @@ def transcribe_local_video_whisper(video_path: Path, work_dir: Path) -> tuple[st
         except Exception:
             pass
 
-    # 2. Local CPU int8 faster-whisper fallback
+    # 2. Local CPU int8 faster-whisper fallback (pass float32 numpy array directly to bypass PyAV open() version mismatch)
+    audio_np = _load_wav_16k_float32(wav_path)
+    if audio_np.size == 0:
+        return "", []
+
     model = _get_whisper_model()
     segments, _info = model.transcribe(
-        str(wav_path),
+        audio_np,
         beam_size=2,
         word_timestamps=True,
         vad_filter=True,

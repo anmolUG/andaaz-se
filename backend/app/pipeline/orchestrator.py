@@ -116,6 +116,13 @@ def execute_full_compilation_pipeline(
                     full_text, words = transcribe_local_video_whisper(local_video, work_dir)
                     s1_detail = f"Whisper int8 aligned {len(words)} spoken tokens across {recipe.duration_sec:.1f}s."
 
+            if not (full_text or "").strip():
+                raise ValueError(
+                    "No clear speech was heard in this recording. Please check your microphone and record again."
+                )
+            if not words:
+                words = synthesize_words_from_text(full_text, recipe.duration_sec)
+
             recipe.transcript_full = full_text
             cues = detect_multimodal_cues(words, recipe.duration_sec)
             recipe.detected_cues = cues

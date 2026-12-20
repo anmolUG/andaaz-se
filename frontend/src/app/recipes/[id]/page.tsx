@@ -8,8 +8,10 @@ import {
   Camera,
   Check,
   Clock,
+  Loader2,
   Play,
   Plus,
+  RotateCcw,
   Users,
   Volume2,
 } from "lucide-react";
@@ -19,7 +21,7 @@ import GheeHandsCookMode from "@/components/GheeHandsCookMode";
 import VideoTimelineStudio, {
   formatSec,
 } from "@/components/VideoTimelineStudio";
-import { fetchRecipe } from "@/lib/api";
+import { fetchRecipe, retryRecipeCompilation } from "@/lib/api";
 import {
   CompiledRecipe,
   MeasureMode,
@@ -44,6 +46,7 @@ export default function RecipeDetailPage() {
   const [panCheckTarget, setPanCheckTarget] =
     useState<SensoryCheckpoint | null>(null);
   const [loading, setLoading] = useState(true);
+  const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadRecipe = () => {
@@ -60,6 +63,39 @@ export default function RecipeDetailPage() {
     loadRecipe();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recipeId]);
+
+  useEffect(() => {
+    if (!recipe || recipe.status === "READY" || recipe.status === "FAILED") {
+      return;
+    }
+    const timer = setInterval(() => {
+      fetchRecipe(recipe.recipe_id)
+        .then((latest) => {
+          setRecipe(latest);
+          if (latest.status === "READY" || latest.status === "FAILED") {
+            setRetrying(false);
+          }
+        })
+        .catch(() => {});
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [recipe]);
+
+  const handleRebuild = async () => {
+    if (!recipe) return;
+    setRetrying(true);
+    try {
+      await retryRecipeCompilation({
+        recipeId: recipe.recipe_id,
+        storytellerName: recipe.storyteller_name,
+        dishHint: recipe.title,
+      });
+      const latest = await fetchRecipe(recipe.recipe_id);
+      setRecipe(latest);
+    } catch {
+      setRetrying(false);
+    }
+  };
 
   const jumpToVideoTime = (ts: number) => {
     setSeekTimestamp({ ts, nonce: Date.now() });
@@ -287,6 +323,52 @@ export default function RecipeDetailPage() {
                 <h2 className="font-serif text-xl font-bold text-stone-900">
                   Preparation
                 </h2>
+
+                {recipe.steps.length === 0 && (
+                  <div className="rounded-2xl bg-white border border-stone-200 p-6 space-y-3">
+                    {recipe.status !== "READY" && recipe.status !== "FAILED" ? (
+                      <div className="flex items-start gap-3">
+                        <Loader2 className="w-5 h-5 text-halwa-500 animate-spin shrink-0 mt-0.5" />
+                        <div className="space-y-2 flex-1">
+                          <div className="text-sm font-semibold text-stone-900">
+                            Writing ingredients &amp; preparation steps…
+                          </div>
+                          <p className="text-xs text-stone-500 leading-relaxed">
+                            Listening to {recipe.storyteller_name}&apos;s recording and translating measurements. This page updates automatically in a few seconds.
+                          </p>
+                          <button
+                            type="button"
+                            disabled={retrying}
+                            onClick={handleRebuild}
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-halwa-600 hover:text-halwa-700 pt-1"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            {retrying ? "Restarting…" : "Taking too long? Restart"}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        <div className="text-sm font-semibold text-stone-900">
+                          This recording didn&apos;t finish compiling
+                        </div>
+                        <p className="text-xs text-stone-500 leading-relaxed">
+                          {recipe.error_message ||
+                            "Tap below to process this voice recording again and generate the full ingredients and step-by-step guide."}
+                        </p>
+                        <button
+                          type="button"
+                          disabled={retrying}
+                          onClick={handleRebuild}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-halwa-500 hover:bg-halwa-600 disabled:opacity-50 text-white text-xs font-semibold transition"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          {retrying ? "Processing recording…" : "Generate Steps Now"}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <ol className="space-y-8">
                   {recipe.steps.map((st) => {

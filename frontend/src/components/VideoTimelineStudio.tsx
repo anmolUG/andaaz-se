@@ -29,9 +29,20 @@ function isVoiceOnlyRecipe(recipe: CompiledRecipe): boolean {
 export default function VideoTimelineStudio({ recipe, seekTimestamp }: Props) {
   const mediaRef = useRef<HTMLVideoElement | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
+  const [liveDuration, setLiveDuration] = useState<number | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
 
   const voiceOnly = isVoiceOnlyRecipe(recipe);
+
+  useEffect(() => {
+    setLiveDuration(null);
+  }, [recipe.recipe_id, recipe.video_url]);
+
+  const syncMediaDuration = (el: HTMLVideoElement) => {
+    if (Number.isFinite(el.duration) && el.duration > 0.5) {
+      setLiveDuration(el.duration);
+    }
+  };
 
   useEffect(() => {
     if (seekTimestamp && mediaRef.current) {
@@ -58,7 +69,7 @@ export default function VideoTimelineStudio({ recipe, seekTimestamp }: Props) {
     setCurrentTime(ts);
   };
 
-  const duration = Math.max(recipe.duration_sec || 30, 1);
+  const duration = Math.max(liveDuration || recipe.duration_sec || 30, 1);
 
   return (
     <div className="rounded-2xl bg-white border border-stone-200/90 overflow-hidden shadow-sm">
@@ -74,6 +85,8 @@ export default function VideoTimelineStudio({ recipe, seekTimestamp }: Props) {
             src={recipe.video_url || undefined}
             className="hidden"
             playsInline
+            onLoadedMetadata={(e) => syncMediaDuration(e.currentTarget)}
+            onDurationChange={(e) => syncMediaDuration(e.currentTarget)}
             onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
             onPlay={() => setIsPlaying(true)}
             onPause={() => setIsPlaying(false)}
