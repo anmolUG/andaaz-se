@@ -2,11 +2,11 @@
 
 **Turning casual family voice notes and cooking videos into exact, repeatable winter recipes on AWS.**
 
-[Live Application](https://andaaz-se-to7v56.amplify.app) · [System Architecture Inspector](https://andaaz-se-to7v56.amplify.app/architecture) · [Watch 3-Minute Demo Video](https://www.youtube.com/watch?v=ZKsZLdCNjCk) · [Live API Health](https://lvyfsqs3o1.execute-api.ap-southeast-2.amazonaws.com/api/health)
+[Live Application](https://andaaz-se-to7v56.amplify.app) · [System Architecture Inspector](https://andaaz-se-to7v56.amplify.app/architecture) · [Watch 3-Minute Demo Video](https://youtu.be/alRK4qtABU8) · [Live API Health](https://lvyfsqs3o1.execute-api.ap-southeast-2.amazonaws.com/api/health)
 
-[![Andaaz Se Demo Video](https://img.youtube.com/vi/ZKsZLdCNjCk/maxresdefault.jpg)](https://www.youtube.com/watch?v=ZKsZLdCNjCk)
+[![Andaaz Se Demo Video](https://img.youtube.com/vi/alRK4qtABU8/maxresdefault.jpg)](https://youtu.be/alRK4qtABU8)
 
-> Click the preview above or open https://www.youtube.com/watch?v=ZKsZLdCNjCk to watch the full 3-minute walkthrough.
+> Click the preview above or open https://youtu.be/alRK4qtABU8 to watch the full 3-minute walkthrough.
 
 ***
 
